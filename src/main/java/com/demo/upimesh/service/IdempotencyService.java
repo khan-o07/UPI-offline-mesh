@@ -2,15 +2,20 @@ package com.demo.upimesh.service;
 
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class IdempotencyService {
-    private final ConcurrentHashMap<String, Instant> seen = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> seen = new ConcurrentHashMap<>();
 
-    public boolean claim(String packetHash) {
-        return seen.putIfAbsent(packetHash, Instant.now()) == null;
+    Object claim(String packetHash) {
+        Object token = new Object();
+        return seen.putIfAbsent(packetHash, token) == null ? token : null;
+    }
+
+    void release(String packetHash, Object token) {
+        // Reset may have allowed a new request to claim this hash.
+        seen.remove(packetHash, token);
     }
 
     public void reset() {

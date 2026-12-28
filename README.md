@@ -31,10 +31,10 @@ From the project directory on Windows:
 On macOS/Linux:
 
 ```bash
-./mvnw spring-boot:run
+sh mvnw spring-boot:run
 ```
 
-Open [http://localhost:8080](http://localhost:8080) for the dashboard. The server uses port `8080` by default; override it with the `SERVER_PORT` environment variable if necessary.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) for the dashboard. The server uses port `8080` by default; override it with the `SERVER_PORT` environment variable if necessary.
 
 The app seeds four in-memory accounts at startup:
 
@@ -53,11 +53,15 @@ The H2 database is in memory and configured with `create-drop`. Data, account ba
 .\mvnw.cmd test
 ```
 
-The tests cover hybrid encryption/decryption, authenticated-ciphertext tampering, and concurrent duplicate deliveries. They do not constitute a production readiness or security assessment.
+CI runs `sh mvnw -B verify` and `python3 smoke.py` on Java 17 and 21. The Python 3 smoke test runs on Linux, starts a fresh JAR on a random port and uses only the standard library. It checks that sending from Bob places the packet on Bob’s device, gossip reaches four peers, a second round adds no copies, and two uploads produce a single ledger entry.
+
+For a containerized local demo, run `docker compose up --build` and browse to http://127.0.0.1:8080. Stop with `docker compose down`. Keep the Compose network private. Other containers on that network can reach the service.
+
+The tests cover encryption round trips, packet tampering, competing payments, invalid amounts, expiry, retry and duplicate deliveries. They do not constitute a production readiness or security assessment.
 
 ## Try the dashboard flow
 
-1. Select sender, receiver, amount, and a demo PIN, then choose **Inject into Mesh**.
+1. Select sender, receiver and amount, then choose **Inject into Mesh**.
 2. Choose **Run Gossip Round** to copy the packet to the simulated devices.
 3. Choose **Bridges Upload to Backend** to have the internet-enabled bridge submit its packets.
 4. Observe the account balances and transaction ledger.
@@ -82,7 +86,7 @@ Endpoints are documented in [API reference](docs/API.md). The principal workflow
 | `POST` | `/api/mesh/reset` | Clear mesh packets and the idempotency cache |
 | `POST` | `/api/bridge/ingest` | Submit a packet directly to the ingestion pipeline |
 
-The H2 console is enabled at `/h2-console` for local development. It is not secured and must not be exposed outside a trusted local environment.
+The server binds to loopback by default. The H2 web console is disabled.
 
 ## Project layout
 
@@ -126,7 +130,13 @@ UPI-offline-mesh/
 │   └── test/
 │       └── java/com/demo/upimesh/
 │           ├── HybridCryptoTest.java
-│           └── IdempotencyConcurrencyTest.java
+│           ├── IdempotencyConcurrencyTest.java
+│           └── SettlementTest.java
+├── .github/workflows/verify.yml
+├── .dockerignore
+├── Dockerfile
+├── compose.yaml
+├── smoke.py
 ├── .gitignore
 ├── LICENSE
 ├── mvnw
@@ -146,7 +156,7 @@ Defaults are in `src/main/resources/application.properties`:
 | `server.port` | `8080` | HTTP server port |
 | `spring.datasource.url` | `jdbc:h2:mem:upimesh` | In-memory H2 database |
 | `spring.jpa.hibernate.ddl-auto` | `create-drop` | Recreates the schema at startup and drops it at shutdown |
-| `spring.h2.console.enabled` | `true` | Enables the development database console |
+| `spring.h2.console.enabled` | `false` | Enables the development database console |
 | `demo.packet.ttl` | `5` | Initial TTL value attached to packets |
 | `demo.packet.freshness-hours` | `24` | Maximum age accepted by the ingestion check |
 

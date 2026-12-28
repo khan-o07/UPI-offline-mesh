@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
-@Table(name = "transactions", indexes = @Index(name = "idx_packet_hash", columnList = "packetHash", unique = true))
+@Table(name = "transactions", indexes = @Index(name = "idx_packet_hash", columnList = "packet_hash", unique = true))
 public class Transaction {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -13,7 +13,9 @@ public class Transaction {
 
     private String sender;
     private String receiver;
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
+    @Column(name = "packet_hash", nullable = false, length = 64)
     private String packetHash;
     private Instant settledAt;
 

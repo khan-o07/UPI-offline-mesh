@@ -10,7 +10,6 @@ import com.demo.upimesh.service.BridgeIngestionService;
 import com.demo.upimesh.service.DemoService;
 import com.demo.upimesh.service.IdempotencyService;
 import com.demo.upimesh.service.MeshSimulatorService;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -47,6 +46,11 @@ public class ApiController {
 
     public record SendRequest(String sender, String receiver, BigDecimal amount, String pin) {}
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> invalidPayment(IllegalArgumentException failure) {
+        return ResponseEntity.badRequest().body(Map.of("error", failure.getMessage()));
+    }
+
     @GetMapping("/server-key")
     public Map<String, String> serverKey() {
         return Map.of("publicKey", keys.getPublicKeyBase64());
@@ -59,13 +63,12 @@ public class ApiController {
 
     @GetMapping("/transactions")
     public List<Transaction> getTransactions() {
-        return transactions.findAll(Sort.by(Sort.Direction.DESC, "id"))
-                .stream().limit(20).toList();
+        return transactions.findTop20ByOrderByIdDesc();
     }
 
     @PostMapping("/demo/send")
     public ResponseEntity<?> send(@RequestBody SendRequest request) throws Exception {
-        MeshPacket packet = demo.send(request.sender(), request.receiver(), request.amount(), request.pin());
+        MeshPacket packet = demo.send(request.sender(), request.receiver(), request.amount());
         return ResponseEntity.ok(Map.of(
                 "packetId", packet.packetId(),
                 "ttl", packet.ttl(),
