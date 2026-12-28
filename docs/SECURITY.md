@@ -12,7 +12,7 @@ This code is a local educational demo of encrypted packet transport and deferred
 - SHA-256 of the ciphertext is used as the cache key for duplicate claims.
 - A unique database index on transaction packet hashes is a second duplicate constraint.
 - Account updates and ledger insertion are performed inside a Spring transaction.
-- Account entities use JPA optimistic locking.
+- Settlement acquires pessimistic write locks in account-name order. JPA version fields remain in place.
 - The ingestion service rejects instructions outside the configured timestamp freshness window.
 
 These properties are deliberately limited. Encryption to the server's public key does **not** prove which sender created a packet. The timestamp is part of encrypted data, not a sender's digital signature. The demo has no sender signing keys, identity verification, or authenticated bridge nodes.
@@ -22,13 +22,13 @@ These properties are deliberately limited. Encryption to the server's public key
 - **No real UPI or bank connection:** No NPCI, bank core, settlement network, KYC, VPA, or payment authorization is integrated.
 - **Sender and mesh are simulated:** `POST /api/demo/send` creates packets on the server. No Android/iOS client or Bluetooth/Wi-Fi Direct transport is implemented.
 - **No authentication or authorization:** API operations, including direct packet ingestion, are unauthenticated. Optional bridge headers are ignored.
-- **PIN is not verified:** The demo stores Java `String.hashCode()` of the supplied PIN in the encrypted payload and never checks it. This is not a secure password/PIN hash and is not an authentication mechanism.
-- **Financial input validation is incomplete:** The API does not enforce positive amounts, sender/receiver inequality, limits, or robust request validation. Do not send untrusted traffic to it.
+- **PIN is not verified:** The dashboard never asks for a PIN. The server ignores the legacy pin input.
+- **Demo limits:** Both injection and settlement require distinct accounts and positive amounts with at most two fractional digits. There are no customer-specific spending limits.
 - **Ephemeral encryption key:** A new RSA key pair is generated at every startup. The private key is held in application memory and is not protected by an HSM, KMS, or secret-management system.
-- **In-memory, single-process idempotency:** The `ConcurrentHashMap` does not coordinate across instances and loses state on restart. Failed or invalid attempts can retain their cache claim until reset or process exit.
+- **In-memory, single-process idempotency:** The `ConcurrentHashMap` does not coordinate across instances and loses state on restart. Failed attempts release their own claim. Successful claims grow until reset or process exit.
 - **In-memory database:** H2 uses `create-drop`; transactions and balances are not durable.
 - **Demo reset is not a ledger rollback:** It clears packets and cache entries, not settled account balances or ledger rows.
-- **H2 console is open:** The development console has no authentication and must not be exposed.
+- **Local defaults:** The console is disabled and the native server listens only on loopback. These controls do not authenticate users.
 - **No operational controls:** TLS termination, rate limits, audit trails, alerting, abuse detection, backup/restore, and incident-response procedures are not configured.
 - **Offline double-spend is not prevented:** A sender can create multiple offline instructions against the same displayed balance. The backend can only process what it receives; this demo has no pre-funded, hardware-backed offline balance mechanism.
 - **No legal or regulatory assessment:** This repository does not establish compliance with payment, privacy, security, or financial regulations.

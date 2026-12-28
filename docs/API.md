@@ -57,8 +57,7 @@ Request:
 {
   "sender": "alice",
   "receiver": "bob",
-  "amount": 500.00,
-  "pin": "1234"
+  "amount": 500.00
 }
 ```
 
@@ -72,7 +71,15 @@ Example response:
 }
 ```
 
-This endpoint is a demo helper: the server constructs and encrypts the instruction, then injects it into `phone-alice`. It does not authenticate a user or validate a banking PIN. See [Security and limitations](SECURITY.md).
+Choose distinct seeded accounts. Amounts must be positive and fit DECIMAL(19,2) with at most two fractional digits. Invalid requests return HTTP 400 before injection. Example response for a rejected amount
+
+```json
+{"error":"Enter a positive amount with at most two decimal places"}
+```
+
+The legacy pin field is ignored. Never submit real credentials.
+
+This endpoint is a demo helper: the server constructs and encrypts the instruction, then injects it into the selected sender’s phone. It does not authenticate a user or validate a banking PIN. See [Security and limitations](SECURITY.md).
 
 ## Mesh operations
 
@@ -124,7 +131,7 @@ Submits all packets held by internet-enabled devices to the local ingestion serv
 }
 ```
 
-Possible `outcome` values are `SETTLED`, `DUPLICATE_DROPPED`, and `INVALID`. Packets remain on devices after upload; a later flush can therefore attempt them again.
+Possible `outcome` values are `SETTLED`, `DUPLICATE_DROPPED`, and `INVALID`. Packets remain on devices after upload; a later flush can therefore attempt them again. A refused payment can settle later if funds become available before expiry. Reset the mesh to remove queued instructions. Reset cannot cancel uploads already in flight. A duplicate outcome can also mean another request is still processing. Check the ledger for settlement. The ingest limit is 16,384 Base64 characters.
 
 `POST /api/mesh/flushBridges` is an alias for this endpoint.
 
@@ -169,6 +176,6 @@ Returns an ingestion result:
 
 Optional headers `X-Bridge-Node-Id` and `X-Hop-Count` are accepted but are currently not used for authentication, authorization, or validation. A valid payload must have been encrypted for the public key of the currently running server instance.
 
-## Development-only H2 console
+## Local defaults
 
-The H2 console is available at `/h2-console`. Use JDBC URL `jdbc:h2:mem:upimesh`, username `sa`, and an empty password when connecting to the running application. The console is enabled without authentication in this demo; do not expose it to untrusted networks.
+The simulator binds to 127.0.0.1 and disables the H2 web console.
