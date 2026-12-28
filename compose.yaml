@@ -1,0 +1,10 @@
+services:
+  simulator:
+    build: .
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+    ports: ["127.0.0.1:8080:8080"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
