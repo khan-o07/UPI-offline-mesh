@@ -25,19 +25,18 @@
     </style>
 </head>
 <body>
-<header><h1>UPI Offline Mesh</h1><p>Encrypted packet gossip and deferred settlement demo</p></header>
+<header><h1>UPI Offline Mesh</h1><p>Local simulator · Use fictional data only · Reset clears packets, not balances</p></header>
 <main>
     <aside>
         <h2>Compose payment</h2>
         <label>Sender<select id="sender"><option>alice</option><option>bob</option><option>carol</option><option>dave</option></select></label>
         <label>Receiver<select id="receiver"><option>bob</option><option>carol</option><option>dave</option><option>alice</option></select></label>
         <label>Amount<input id="amount" type="number" value="500" min="0.01" step="0.01"></label>
-        <label>PIN<input id="pin" type="password" value="1234"></label>
         <button onclick="sendPayment()">Inject into Mesh</button>
         <button class="secondary" onclick="gossip()">Run Gossip Round</button>
         <button class="secondary" onclick="flush()">Bridges Upload to Backend</button>
         <button class="secondary" onclick="resetMesh()">Reset Mesh</button>
-        <div id="log"></div>
+        <div id="log" role="status" aria-live="polite">Choose a payment, run gossip, then upload.</div>
     </aside>
     <section>
         <h2>Virtual devices</h2>
@@ -57,13 +56,19 @@ async function refresh() {
     document.getElementById('transactions').innerHTML = transactions.map(t =>
         `<tr><td>${t.id}</td><td>${t.sender}</td><td>${t.receiver}</td><td>₹${Number(t.amount).toFixed(2)}</td><td>${t.packetHash.substring(0,16)}...</td></tr>`).join('');
 }
-async function meshState() {
-    const response = await fetch('/api/mesh/state').catch(() => null);
-}
 async function sendPayment() {
-    const body = {sender:sender.value, receiver:receiver.value, amount:Number(amount.value), pin:pin.value};
-    const r = await fetch('/api/demo/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    document.getElementById('log').textContent = r.ok ? 'Encrypted payment injected into phone-alice.' : 'Payment injection failed.';
+    const sender = document.getElementById('sender').value;
+    const receiver = document.getElementById('receiver').value;
+    const amount = document.getElementById('amount');
+    if (!amount.reportValidity()) return;
+    const response = await fetch('/api/demo/send', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({sender, receiver, amount: amount.value})
+    });
+    const result = await response.json();
+    document.getElementById('log').textContent = response.ok
+        ? 'Encrypted payment queued on phone-' + sender + '. Run gossip next.'
+        : result.error || 'Could not queue payment.';
     await loadDevices();
 }
 async function gossip() {
@@ -73,7 +78,7 @@ async function gossip() {
 }
 async function flush() {
     const r = await fetch('/api/mesh/flush',{method:'POST'}).then(x=>x.json());
-    document.getElementById('log').textContent = r.uploads.map(u=>u.outcome).join(', ') || 'No packets on bridge.';
+    document.getElementById('log').textContent = r.uploads.map(u=>u.reason || u.outcome).join(', ') || 'No packets on bridge.';
     renderDevices(r.mesh); await refresh();
 }
 async function resetMesh() {
@@ -89,7 +94,10 @@ async function loadDevices() {
     const devices = await fetch('/api/mesh/state').then(x=>x.json());
     renderDevices(devices);
 }
-refresh();
+window.addEventListener('unhandledrejection', () => {
+    document.getElementById('log').textContent = 'Request failed. Refresh to check the ledger before retrying.';
+});
+Promise.all([refresh(), loadDevices()]);
 </script>
 </body>
 </html>
