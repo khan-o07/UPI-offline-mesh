@@ -6,7 +6,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 
 @Service
 public class MeshSimulatorService {
@@ -29,58 +28,53 @@ public class MeshSimulatorService {
         devices.put("phone-bridge", new VirtualDevice("phone-bridge", true));
     }
 
-    public void inject(MeshPacket packet) {
-        devices.values().forEach(device -> {
-            if (device.id().equals("phone-alice")) {
-                device.store(packet);
-            }
-        });
+    public synchronized void inject(String sender, MeshPacket packet) {
+        VirtualDevice origin = devices.get("phone-" + sender);
+        if (origin == null || origin.hasInternet()) {
+            throw new IllegalArgumentException("Sender has no offline device");
+        }
+        origin.store(packet);
     }
 
     public MeshPacket createPacket(String ciphertext) {
         return new MeshPacket(UUID.randomUUID().toString(), defaultTtl, Instant.now(), ciphertext);
     }
 
-    public int gossipRound() {
-        Collection<MeshPacket> carried = new ArrayList<>();
+    public synchronized int gossipRound() {
+        Map<String, MeshPacket> carried = new LinkedHashMap<>();
         for (VirtualDevice device : devices.values()) {
             for (MeshPacket packet : device.packets()) {
                 if (packet.ttl() > 0) {
-                    carried.add(new MeshPacket(packet.packetId(), packet.ttl() - 1,
-                            packet.createdAt(), packet.ciphertext()));
+                    carried.merge(packet.packetId(), packet, (a, b) -> a.ttl() >= b.ttl() ? a : b);
                 }
             }
         }
         int changed = 0;
-        for (VirtualDevice source : devices.values()) {
-            for (MeshPacket packet : carried) {
-                int before = source.packetCount();
-                source.store(packet);
-                if (source.packetCount() > before) {
-                    changed++;
-                }
+        for (MeshPacket packet : carried.values()) {
+            MeshPacket copy = new MeshPacket(packet.packetId(), packet.ttl() - 1,
+                    packet.createdAt(), packet.ciphertext());
+            for (VirtualDevice target : devices.values()) {
+                if (target.store(copy)) changed++;
             }
         }
         return changed;
     }
 
-    public List<BridgeIngestionService.IngestionResult> flushBridges() {
-        List<CompletableFuture<BridgeIngestionService.IngestionResult>> uploads = new ArrayList<>();
-        for (VirtualDevice device : devices.values()) {
-            if (device.hasInternet()) {
-                for (MeshPacket packet : device.packets()) {
-                    uploads.add(CompletableFuture.supplyAsync(() -> ingestion.ingest(packet)));
-                }
-            }
-        }
-        return uploads.stream().map(CompletableFuture::join).toList();
+    // Snapshot before database work. A reset does not cancel an upload already in progress.
+    private synchronized List<MeshPacket> bridgePackets() {
+        return devices.values().stream().filter(VirtualDevice::hasInternet)
+                .flatMap(device -> device.packets().stream()).toList();
     }
 
-    public void reset() {
+    public List<BridgeIngestionService.IngestionResult> flushBridges() {
+        return bridgePackets().stream().map(ingestion::ingest).toList();
+    }
+
+    public synchronized void reset() {
         devices.values().forEach(VirtualDevice::clear);
     }
 
-    public List<Map<String, Object>> state() {
+    public synchronized List<Map<String, Object>> state() {
         List<Map<String, Object>> result = new ArrayList<>();
         for (VirtualDevice device : devices.values()) {
             Map<String, Object> state = new LinkedHashMap<>();
@@ -92,7 +86,7 @@ public class MeshSimulatorService {
         return result;
     }
 
-    public int packetCount() {
+    public synchronized int packetCount() {
         return devices.values().stream().mapToInt(VirtualDevice::packetCount).sum();
     }
 }

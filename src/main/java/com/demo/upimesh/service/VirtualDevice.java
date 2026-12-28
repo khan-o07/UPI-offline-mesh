@@ -17,8 +17,8 @@ public class VirtualDevice {
         this.hasInternet = hasInternet;
     }
 
-    public synchronized void store(MeshPacket packet) {
-        packets.putIfAbsent(packet.packetId(), packet);
+    public synchronized boolean store(MeshPacket packet) {
+        return packets.putIfAbsent(packet.packetId(), packet) == null;
     }
 
     public synchronized void clear() {

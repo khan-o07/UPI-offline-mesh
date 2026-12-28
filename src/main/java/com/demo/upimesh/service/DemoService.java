@@ -36,12 +36,16 @@ public class DemoService {
         }
     }
 
-    public MeshPacket send(String sender, String receiver, BigDecimal amount, String pin) throws Exception {
+    public MeshPacket send(String sender, String receiver, BigDecimal amount) throws Exception {
+        SettlementService.validate(sender, receiver, amount);
+        if (accounts.findByAccountName(sender).isEmpty() || accounts.findByAccountName(receiver).isEmpty()) {
+            throw new IllegalArgumentException("Choose two known demo accounts");
+        }
         PaymentInstruction instruction = new PaymentInstruction(
-                sender, receiver, amount, Integer.toString(pin.hashCode()), UUID.randomUUID().toString(), Instant.now());
+                sender, receiver, amount, null, UUID.randomUUID().toString(), Instant.now());
         String ciphertext = crypto.encrypt(instruction);
         MeshPacket packet = mesh.createPacket(ciphertext);
-        mesh.inject(packet);
+        mesh.inject(sender, packet);
         return packet;
     }
 }

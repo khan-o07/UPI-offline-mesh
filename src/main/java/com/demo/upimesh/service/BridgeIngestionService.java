@@ -32,29 +32,45 @@ public class BridgeIngestionService {
     }
 
     public IngestionResult ingest(MeshPacket packet) {
+        if (packet == null || packet.ciphertext() == null || packet.ciphertext().isBlank()
+                || packet.ciphertext().length() > 16_384) {
+            return new IngestionResult(Outcome.INVALID, null, "Missing or oversized packet", null);
+        }
+
+        String hash;
         try {
-            String packetHash = crypto.ciphertextHash(packet.ciphertext());
-            if (!idempotency.claim(packetHash)) {
-                return new IngestionResult(Outcome.DUPLICATE_DROPPED, packetHash, null, null);
-            }
+            hash = crypto.ciphertextHash(packet.ciphertext());
+        } catch (Exception invalid) {
+            return new IngestionResult(Outcome.INVALID, null, "Invalid packet", null);
+        }
 
-            PaymentInstruction payment = crypto.decrypt(packet.ciphertext());
-            Instant signedAt = payment.signedAt();
+        Object claim = idempotency.claim(hash);
+        if (claim == null) return new IngestionResult(Outcome.DUPLICATE_DROPPED, hash, null, null);
+        boolean committed = false;
+        try {
+            PaymentInstruction payment;
+            try {
+                payment = crypto.decrypt(packet.ciphertext());
+            } catch (Exception invalid) {
+                return new IngestionResult(Outcome.INVALID, hash, "Invalid packet", null);
+            }
             Instant now = Instant.now();
-            if (signedAt.isBefore(now.minus(freshness)) || signedAt.isAfter(now.plusSeconds(300))) {
-                return new IngestionResult(Outcome.INVALID, packetHash,
-                        "Payment is outside the freshness window", null);
+            if (payment == null || payment.signedAt() == null
+                    || payment.signedAt().isBefore(now.minus(freshness))
+                    || payment.signedAt().isAfter(now.plusSeconds(300))) {
+                return new IngestionResult(Outcome.INVALID, hash, "Payment outside freshness window", null);
             }
-
             Transaction transaction = settlement.settle(
-                    payment.sender(), payment.receiver(), payment.amount(), packetHash);
-            return new IngestionResult(Outcome.SETTLED, packetHash, null, transaction.getId());
-        } catch (SettlementService.DuplicateSettlementException ex) {
-            return new IngestionResult(Outcome.DUPLICATE_DROPPED, "unknown", null, null);
-        } catch (javax.crypto.AEADBadTagException | IllegalArgumentException ex) {
-            return new IngestionResult(Outcome.INVALID, "unknown", ex.getMessage(), null);
-        } catch (Exception ex) {
-            return new IngestionResult(Outcome.INVALID, "unknown", ex.getMessage(), null);
+                    payment.sender(), payment.receiver(), payment.amount(), hash);
+            committed = true;
+            return new IngestionResult(Outcome.SETTLED, hash, null, transaction.getId());
+        } catch (SettlementService.DuplicateSettlementException duplicate) {
+            committed = true;
+            return new IngestionResult(Outcome.DUPLICATE_DROPPED, hash, null, null);
+        } catch (IllegalArgumentException rejected) {
+            return new IngestionResult(Outcome.INVALID, hash, rejected.getMessage(), null);
+        } finally {
+            if (!committed) idempotency.release(hash, claim);
         }
     }
 }
